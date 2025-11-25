@@ -58,7 +58,8 @@
     </div>
 
     <script>
-        const API_BASE = 'http://localhost:3000/api';
+        // API 配置 - 使用相对路径，支持任何域名和端口（包括 FRP 穿透）
+        const API_BASE = '/api';
 
         async function testHealth() {
             const result = document.getElementById('health-result');
