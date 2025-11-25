@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API 测试页面</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 p-8">
+    <div class="max-w-4xl mx-auto">
+        <h1 class="text-3xl font-bold mb-6">问卷系统 API 测试</h1>
+        
+        <div class="space-y-4">
+            <!-- 健康检查 -->
+            <div class="bg-white p-4 rounded shadow">
+                <h2 class="text-xl font-semibold mb-2">1. 健康检查</h2>
+                <button onclick="testHealth()" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">
+                    测试健康检查
+                </button>
+                <pre id="health-result" class="mt-2 bg-gray-50 p-2 rounded text-sm"></pre>
+            </div>
+
+            <!-- 提交测试数据 -->
+            <div class="bg-white p-4 rounded shadow">
+                <h2 class="text-xl font-semibold mb-2">2. 提交测试数据</h2>
+                <button onclick="testSubmit()" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">
+                    提交测试问卷
+                </button>
+                <pre id="submit-result" class="mt-2 bg-gray-50 p-2 rounded text-sm"></pre>
+            </div>
+
+            <!-- 获取所有记录 -->
+            <div class="bg-white p-4 rounded shadow">
+                <h2 class="text-xl font-semibold mb-2">3. 获取所有记录</h2>
+                <button onclick="testGetAll()" class="bg-purple-500 text-white px-4 py-2 rounded hover:bg-purple-600">
+                    获取所有提交
+                </button>
+                <pre id="getall-result" class="mt-2 bg-gray-50 p-2 rounded text-sm overflow-auto max-h-96"></pre>
+            </div>
+
+            <!-- 获取统计 -->
+            <div class="bg-white p-4 rounded shadow">
+                <h2 class="text-xl font-semibold mb-2">4. 获取统计数据</h2>
+                <button onclick="testStats()" class="bg-orange-500 text-white px-4 py-2 rounded hover:bg-orange-600">
+                    获取统计
+                </button>
+                <pre id="stats-result" class="mt-2 bg-gray-50 p-2 rounded text-sm"></pre>
+            </div>
+
+            <!-- 运行所有测试 -->
+            <div class="bg-white p-4 rounded shadow">
+                <h2 class="text-xl font-semibold mb-2">运行所有测试</h2>
+                <button onclick="runAllTests()" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">
+                    运行所有测试
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:3000/api';
+
+        async function testHealth() {
+            const result = document.getElementById('health-result');
+            try {
+                const response = await fetch(`${API_BASE}/health`);
+                const data = await response.json();
+                result.textContent = JSON.stringify(data, null, 2);
+                result.className = 'mt-2 bg-green-50 p-2 rounded text-sm';
+            } catch (error) {
+                result.textContent = '错误: ' + error.message;
+                result.className = 'mt-2 bg-red-50 p-2 rounded text-sm';
+            }
+        }
+
+        async function testSubmit() {
+            const result = document.getElementById('submit-result');
+            const testData = {
+                scaleId: 'GAD7',
+                scaleName: 'GAD-7(7题)',
+                answers: [1, 2, 1, 2, 1, 2, 1],
+                score: 10,
+                interpretation: {
+                    level: '中度焦虑',
+                    text: '可能存在中度焦虑，建议关注并采取放松与支持性措施。'
+                },
+                userId: 'test_user_' + Date.now()
+            };
+
+            try {
+                const response = await fetch(`${API_BASE}/submissions`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(testData)
+                });
+                const data = await response.json();
+                result.textContent = JSON.stringify(data, null, 2);
+                result.className = 'mt-2 bg-green-50 p-2 rounded text-sm';
+            } catch (error) {
+                result.textContent = '错误: ' + error.message;
+                result.className = 'mt-2 bg-red-50 p-2 rounded text-sm';
+            }
+        }
+
+        async function testGetAll() {
+            const result = document.getElementById('getall-result');
+            try {
+                const response = await fetch(`${API_BASE}/submissions?limit=10`);
+                const data = await response.json();
+                result.textContent = JSON.stringify(data, null, 2);
+                result.className = 'mt-2 bg-green-50 p-2 rounded text-sm overflow-auto max-h-96';
+            } catch (error) {
+                result.textContent = '错误: ' + error.message;
+                result.className = 'mt-2 bg-red-50 p-2 rounded text-sm';
+            }
+        }
+
+        async function testStats() {
+            const result = document.getElementById('stats-result');
+            try {
+                const response = await fetch(`${API_BASE}/statistics`);
+                const data = await response.json();
+                result.textContent = JSON.stringify(data, null, 2);
+                result.className = 'mt-2 bg-green-50 p-2 rounded text-sm';
+            } catch (error) {
+                result.textContent = '错误: ' + error.message;
+                result.className = 'mt-2 bg-red-50 p-2 rounded text-sm';
+            }
+        }
+
+        async function runAllTests() {
+            await testHealth();
+            await new Promise(resolve => setTimeout(resolve, 500));
+            await testSubmit();
+            await new Promise(resolve => setTimeout(resolve, 500));
+            await testGetAll();
+            await new Promise(resolve => setTimeout(resolve, 500));
+            await testStats();
+        }
+    </script>
+</body>
+</html>

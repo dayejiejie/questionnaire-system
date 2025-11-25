@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  # MongoDB 数据库服务
+  mongodb:
+    image: mongodb/mongodb-community-server:7.0
+    container_name: questionnaire_mongodb
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: questionnaire_password_2024
+      MONGO_INITDB_DATABASE: questionnaire_db
+    ports:
+      - "27017:27017"
+    volumes:
+      - /volume1/docker/questionnaire/data/db:/data/db
+      - /volume1/docker/questionnaire/data/configdb:/data/configdb
+    networks:
+      - questionnaire_network
+
+  # Node.js 应用服务
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: questionnaire_app
+    restart: always
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://admin:questionnaire_password_2024@mongodb:27017/questionnaire_db?authSource=admin
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - mongodb
+    networks:
+      - questionnaire_network
+
+# 网络
+networks:
+  questionnaire_network:
+    driver: bridge

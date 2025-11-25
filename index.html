@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>温和关怀 — 在线心理测评 Demo</title>
+
+  <!-- Tailwind CDN for simple, gentle styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js for radar chart -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <!-- SheetJS (xlsx) for Excel 导出 -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+  <style>
+    body { background: linear-gradient(180deg,#f7fbfb,#ffffff); }
+    .card { background: white; border-radius: 12px; box-shadow: 0 6px 18px rgba(20,40,50,0.06); }
+    .soft { color: #264653; }
+    .accent { color: #2a9d8f; }
+    .btn-accent { background: #2a9d8f; color: white; }
+    label { user-select: none; }
+    .small-note { font-size: 0.85rem; color: #64748b; }
+  </style>
+</head>
+<body class="min-h-screen flex items-start justify-center p-6">
+  <div class="w-full max-w-5xl">
+    <header class="mb-6">
+      <h1 class="text-2xl font-semibold soft">温和关怀 · 心理测评</h1>
+      <p class="small-note mt-1">选择量表填写，浏览即时报告。数据自动保存到 MongoDB 数据库。</p>
+    </header>
+
+    <main class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- 左：选择与表单区域 -->
+      <section class="col-span-2 card p-6">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-lg font-medium">请选择量表并填写</h2>
+            <p class="small-note">支持 CES-D（20题）、GAD-7（7题）、PHQ-9（9题）。</p>
+          </div>
+          <div class="flex gap-2">
+            <a href="admin.html" target="_blank" class="px-3 py-2 rounded bg-purple-600 text-white small-note hover:bg-purple-700">数据管理后台</a>
+            <button id="load-from-db" class="px-3 py-2 rounded border border-gray-200 small-note">从数据库加载</button>
+            <button id="export-xlsx" class="px-3 py-2 rounded btn-accent small-note">导出 Excel</button>
+            <button id="reset-all" class="px-3 py-2 rounded border border-gray-200 small-note">重置</button>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label class="block mb-1 font-medium">选择量表：</label>
+          <select id="scale-select" class="w-64 rounded border px-3 py-2">
+            <option value="CESD">CES-D（抑郁，20题）</option>
+            <option value="GAD7">GAD-7（焦虑，7题）</option>
+            <option value="PHQ9">PHQ-9（抑郁，9题）</option>
+          </select>
+        </div>
+
+        <form id="scale-form" class="space-y-4">
+          <!-- 动态题目容器 -->
+          <div id="questions-container"></div>
+
+          <div class="flex items-center gap-3 mt-4">
+            <button type="submit" class="px-4 py-2 rounded btn-accent">提交并生成报告</button>
+            <button id="save-local" type="button" class="px-4 py-2 rounded border">保存本地（仅当前会话）</button>
+            <div id="form-note" class="small-note ml-4"></div>
+          </div>
+        </form>
+      </section>
+
+      <!-- 右：报告与图表 -->
+      <aside class="card p-6">
+        <h3 class="text-lg font-medium">测评报告</h3>
+        <div id="report-area" class="mt-3 space-y-3 small-note">
+          <p id="report-welcome">尚未提交任何量表结果。请选择量表并提交。</p>
+        </div>
+
+        <div class="mt-4">
+          <canvas id="radarChart" height="260"></canvas>
+        </div>
+
+        <div class="mt-4 small-note">
+          <p>说明：</p>
+          <ul class="list-disc pl-5">
+            <li>所有计算在本地浏览器完成。</li>
+            <li>CES-D 0–60（常用临界值：16）；GAD-7 & PHQ-9 均为 0–21 / 0–27 分制，按常用分级解释。</li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="mt-6 small-note text-right">
+      <span>模板演示 · 温和关怀风格 · MongoDB 数据持久化</span>
+    </footer>
+  </div>
+
+<script>
+/*
+  前端测评 Demo
+  - 包含三个量表（题目文本为常见简版/适配）
+  - CES-D: 20题，0-3 计分，正向题反向（题号：4,8,12,16 -> 1-based）
+  - GAD-7: 7题，0-3
+  - PHQ-9: 9题，0-3
+  - 导出 Excel（SheetJS）
+*/
+
+const scales = {
+  CESD: {
+    id: 'CESD', name: 'CES-D（20题）', maxScore: 60,
+    // 题目数组（20 个）。文本为示例，可按需替换为正式量表表述
+    items: [
+      "我感到沮丧或情绪低落。",
+      "我感到沮丧。",
+      "我感觉孤独。",
+      "我觉得比平常更快乐。（正向）",
+      "我感觉无望。",
+      "我觉得难以入睡或睡不安稳。",
+      "我觉得孤立无援。",
+      "我觉得比平常更喜欢做事。（正向）",
+      "我感到难以放松。",
+      "我觉得别人对我不那么热情。",
+      "我觉得在做事上没有精力。",
+      "我觉得比平常更多地有好心情。（正向）",
+      "我觉得害怕或惊慌。",
+      "我觉得情绪低落，从而影响日常活动。",
+      "我觉得一切都很难坚持。",
+      "我觉得比平常更能享受生活。（正向）",
+      "我感到疲倦或虚弱。",
+      "我的食欲比平常差。",
+      "我觉得自己不如别人。",
+      "我觉得有哭的冲动。"
+    ],
+    // CES-D 的正向项（需要反向计分）：题号（1-based）
+    positiveIndexes: [4,8,12,16],
+    // 选项（0-3）
+    options: [
+      "很少或没有（不到1天） — 0分",
+      "有时（1-2天） — 1分",
+      "经常（3-4天） — 2分",
+      "大多数/全部（5-7天） — 3分"
+    ]
+  },
+  GAD7: {
+    id: 'GAD7', name: 'GAD-7（7题）', maxScore: 21,
+    items: [
+      "感到紧张、焦虑或坐立不安。",
+      "无法停止或控制担忧。",
+      "为不同的事情担忧过多。",
+      "难以放松。",
+      "因为紧张而变得易怒。",
+      "难以停止或控制使你不安的想法。",
+      "担心会出事或感到害怕。"
+    ],
+    options: [
+      "根本没有 — 0分",
+      "几天 — 1分",
+      "一半以上的天数 — 2分",
+      "几乎每天 — 3分"
+    ]
+  },
+  PHQ9: {
+    id: 'PHQ9', name: 'PHQ-9（9题）', maxScore: 27,
+    items: [
+      "兴趣减退或对事物失去兴趣。",
+      "情绪低落、沮丧或绝望。",
+      "入睡困难或睡眠过多。",
+      "精力不足或疲倦。",
+      "食欲不振或暴饮暴食。",
+      "自我感觉不良或觉得自己失败/对自己或家人感到让人失望。",
+      "难以集中注意力。",
+      "动作或说话变慢或非常不安（别人注意到）。",
+      "有想死或伤害自己的念头。"
+    ],
+    options: [
+      "根本没有 — 0分",
+      "几天 — 1分",
+      "一半以上的天数 — 2分",
+      "几乎每天 — 3分"
+    ]
+  }
+};
+
+// 存放会话中已提交的结果
+let submissions = []; // each item: {scaleId, timestamp, answers[], score, interpretation}
+
+// API 配置
+const API_BASE_URL = 'http://localhost:3000/api';
+
+// DOM references
+const scaleSelect = document.getElementById('scale-select');
+const questionsContainer = document.getElementById('questions-container');
+const scaleForm = document.getElementById('scale-form');
+const reportArea = document.getElementById('report-area');
+const reportWelcome = document.getElementById('report-welcome');
+const exportBtn = document.getElementById('export-xlsx');
+const saveLocalBtn = document.getElementById('save-local');
+const resetBtn = document.getElementById('reset-all');
+const loadFromDbBtn = document.getElementById('load-from-db');
+const formNote = document.getElementById('form-note');
+
+// Radar chart setup
+let radarChart = null;
+function createRadarChart() {
+  const ctx = document.getElementById('radarChart').getContext('2d');
+  radarChart = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: ['CES-D','GAD-7','PHQ-9'],
+      datasets: [{
+        label: '得分百分比（越高表示相对更接近量表满分）',
+        data: [0,0,0],
+        fill: true,
+        tension: 0.3,
+        pointRadius: 4,
+      }]
+    },
+    options: {
+      scales: {
+        r: {
+          suggestedMin: 0,
+          suggestedMax: 100,
+          ticks: { stepSize: 20 }
+        }
+      },
+      plugins: {
+        legend: { display: false }
+      },
+      elements: { line: { borderWidth: 2, backgroundColor: 'rgba(42,157,143,0.15)', borderColor: '#2a9d8f' }, point: { backgroundColor: '#2a9d8f' } }
+    }
+  });
+}
+createRadarChart();
+
+function updateRadarFromSubmissions() {
+  // compute latest score for each scale if exists, otherwise 0
+  const latest = { CESD: 0, GAD7: 0, PHQ9: 0 };
+  submissions.forEach(s => { latest[s.scaleId] = s.score; });
+  const values = [
+    Math.round((latest.CESD || 0) / scales.CESD.maxScore * 100),
+    Math.round((latest.GAD7 || 0) / scales.GAD7.maxScore * 100),
+    Math.round((latest.PHQ9 || 0) / scales.PHQ9.maxScore * 100),
+  ];
+  radarChart.data.datasets[0].data = values;
+  radarChart.update();
+}
+
+// 渲染题目
+function renderQuestions(scaleId) {
+  const scale = scales[scaleId];
+  questionsContainer.innerHTML = '';
+  formNote.innerText = '';
+  if (!scale) return;
+
+  const frag = document.createDocumentFragment();
+
+  const info = document.createElement('div');
+  info.className = 'mb-3 small-note';
+  info.innerHTML = `<strong>${scale.name}</strong> — 每题选择一个选项，页面会根据量表规则自动计分。`;
+  frag.appendChild(info);
+
+  scale.items.forEach((qText, idx) => {
+    const qBox = document.createElement('div');
+    qBox.className = 'p-3 border rounded border-gray-100';
+
+    const qLabel = document.createElement('label');
+    qLabel.className = 'block font-medium mb-2';
+    qLabel.innerText = `${idx+1}. ${qText}`;
+    qBox.appendChild(qLabel);
+
+    const optsDiv = document.createElement('div');
+    optsDiv.className = 'grid grid-cols-1 md:grid-cols-2 gap-2';
+    // options from scale.options
+    scale.options.forEach((optText, optIdx) => {
+      const id = `${scaleId}-q${idx}-opt${optIdx}`;
+      const wrapper = document.createElement('label');
+      wrapper.className = 'flex items-center gap-2 p-1 rounded hover:bg-gray-50 cursor-pointer';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = `q-${idx}`;
+      radio.value = optIdx; // numeric 0..3 or 0..3
+      radio.id = id;
+      wrapper.appendChild(radio);
+      const span = document.createElement('span');
+      span.className = 'small-note';
+      span.innerText = optText;
+      wrapper.appendChild(span);
+      optsDiv.appendChild(wrapper);
+    });
+
+    qBox.appendChild(optsDiv);
+    frag.appendChild(qBox);
+  });
+
+  questionsContainer.appendChild(frag);
+
+  // for long forms, guide
+  formNote.innerText = '提示：所有题目均需作答（没有回答会阻止提交）。';
+}
+
+// 解释/分级逻辑
+function interpretResult(scaleId, score) {
+  if (scaleId === 'CESD') {
+    // 常用：total >= 16 提示可能存在抑郁情绪
+    const text = score >= 16
+      ? '总分较高，可能存在一定的抑郁症状倾向，建议关注情绪变化并考虑咨询专业人员或寻求支持。'
+      : '总分在较低范围，暂无明显抑郁倾向的提示。如近期有困扰仍建议关注并与信任的人沟通。';
+    return {level: (score>=16? '可能存在抑郁倾向' : '未见明显抑郁倾向'), text};
+  }
+  if (scaleId === 'GAD7') {
+    // GAD-7 cutoffs: 5,10,15
+    if (score >= 15) return { level: '重度焦虑', text: '总分较高，可能存在显著焦虑，请考虑寻求专业帮助或心理支持。' };
+    if (score >= 10) return { level: '中度焦虑', text: '可能存在中度焦虑，建议关注并采取放松与支持性措施，如症状持续请寻求专业建议。' };
+    if (score >= 5) return { level: '轻度焦虑', text: '存在轻度焦虑，可尝试自我调节、规律作息与与人沟通。' };
+    return { level: '无明显焦虑', text: '暂未发现明显焦虑水平。若有困扰仍建议关注并寻求支持。' };
+  }
+  if (scaleId === 'PHQ9') {
+    // PHQ-9 cutoffs: 5,10,15,20
+    if (score >= 20) return { level: '重度抑郁', text: '得分较高，可能存在严重抑郁，需要尽快寻求专业评估与干预。' };
+    if (score >= 15) return { level: '中重度抑郁', text: '得分提示中重度抑郁，建议尽早与专业人员联系进行评估。' };
+    if (score >= 10) return { level: '中度抑郁', text: '可能存在中度抑郁，建议关注并考虑寻求帮助。' };
+    if (score >= 5) return { level: '轻度抑郁', text: '存在轻度抑郁症状，可尝试自助策略与身边支持。' };
+    return { level: '无明显抑郁', text: '目前未见明显抑郁症状。如有困扰仍建议关注。' };
+  }
+  return {level: '', text: ''};
+}
+
+// 保存到数据库的函数
+async function saveToDatabase(submission) {
+  try {
+    const response = await fetch(`${API_BASE_URL}/submissions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(submission)
+    });
+
+    const result = await response.json();
+    
+    if (result.success) {
+      console.log('✅ 数据已保存到数据库:', result.data);
+      return result.data;
+    } else {
+      console.error('❌ 保存失败:', result.message);
+      alert('保存到数据库失败: ' + result.message);
+      return null;
+    }
+  } catch (error) {
+    console.error('❌ 网络错误:', error);
+    alert('无法连接到服务器，数据仅保存在本地。请确保后端服务器正在运行。');
+    return null;
+  }
+}
+
+// 计算并记录提交
+scaleForm.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const scaleId = scaleSelect.value;
+  const scale = scales[scaleId];
+  const answers = [];
+  const qCount = scale.items.length;
+  // collect answers
+  let allAnswered = true;
+  for (let i=0;i<qCount;i++) {
+    const radios = document.getElementsByName(`q-${i}`);
+    let found = false;
+    for (const r of radios) {
+      if (r.checked) { answers.push(Number(r.value)); found = true; break; }
+    }
+    if (!found) { allAnswered = false; break; }
+  }
+  if (!allAnswered) {
+    alert('请完成所有题目再提交。');
+    return;
+  }
+
+  // scoring
+  let score = 0;
+  if (scaleId === 'CESD') {
+    // CES-D: items 0..19, each 0..3. Positive items reverse: value -> 3 - value
+    for (let i=0;i<answers.length;i++) {
+      const one = answers[i];
+      const oneBased = i+1;
+      if (scale.positiveIndexes.includes(oneBased)) {
+        score += (3 - one); // reverse
+      } else {
+        score += one;
+      }
+    }
+  } else {
+    // GAD-7 and PHQ-9 simple sum
+    score = answers.reduce((a,b)=>a+b, 0);
+  }
+
+  const interpretation = interpretResult(scaleId, score);
+
+  const submission = {
+    scaleId,
+    scaleName: scale.name,
+    timestamp: new Date().toISOString(),
+    answers,
+    score,
+    interpretation
+  };
+
+  // 保存到数据库
+  formNote.innerText = '正在保存到数据库...';
+  const savedData = await saveToDatabase(submission);
+  
+  if (savedData) {
+    // 如果保存成功，使用数据库返回的数据（包含 _id）
+    submission._id = savedData._id;
+    formNote.innerText = '✅ 已保存到数据库';
+  } else {
+    formNote.innerText = '⚠️ 仅保存在本地';
+  }
+
+  // push or replace latest of that scale
+  const idx = submissions.findIndex(s => s.scaleId === scaleId);
+  if (idx >= 0) submissions[idx] = submission; else submissions.push(submission);
+
+  showReport(submission);
+  updateRadarFromSubmissions();
+  
+  // 清除提示信息
+  setTimeout(() => { formNote.innerText = ''; }, 3000);
+});
+
+// 渲染报告
+function showReport(sub) {
+  const { scaleName, score, interpretation, timestamp } = sub;
+  reportArea.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.innerHTML = `<div class="text-sm font-medium accent">${scaleName}</div>
+    <div class="small-note mt-1">提交时间：${new Date(timestamp).toLocaleString()}</div>`;
+  reportArea.appendChild(header);
+
+  const scoreBox = document.createElement('div');
+  scoreBox.className = 'mt-3 p-3 border rounded';
+  scoreBox.innerHTML = `<div class="text-xl font-semibold">${score}</div>
+    <div class="small-note mt-1">得分（量表最大值见说明）。</div>
+    <div class="mt-2"><strong>评估：</strong> ${interpretation.level}</div>
+    <div class="mt-2 small-note">${interpretation.text}</div>`;
+  reportArea.appendChild(scoreBox);
+
+  // 显示答题明细下载选项
+  const actions = document.createElement('div');
+  actions.className = 'mt-3 flex gap-2';
+  const dlBtn = document.createElement('button');
+  dlBtn.className = 'px-3 py-2 rounded border small-note';
+  dlBtn.innerText = '导出该次结果（CSV）';
+  dlBtn.onclick = () => {
+    // prepare CSV with answers
+    const headers = ['量表','题号','答案分值'];
+    let csv = headers.join(',') + '\n';
+    sub.answers.forEach((a,i) => {
+      csv += `"${scaleName}",${i+1},${a}\n`;
+    });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${scaleName.replace(/[^a-z0-9]/ig,'')}_result.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  actions.appendChild(dlBtn);
+  reportArea.appendChild(actions);
+}
+
+// 从数据库加载数据
+async function loadFromDatabase() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/submissions?limit=100&sortBy=timestamp&order=desc`);
+    const result = await response.json();
+    
+    if (result.success && result.data.length > 0) {
+      submissions = result.data;
+      // 显示最新的一条记录
+      showReport(submissions[0]);
+      updateRadarFromSubmissions();
+      alert(`✅ 已从数据库加载 ${submissions.length} 条记录`);
+    } else {
+      alert('数据库中暂无记录');
+    }
+  } catch (error) {
+    console.error('❌ 加载失败:', error);
+    alert('无法连接到服务器，请确保后端服务器正在运行。');
+  }
+}
+
+loadFromDbBtn.addEventListener('click', loadFromDatabase);
+
+// 保存本地（仅会话内）示例
+saveLocalBtn.addEventListener('click', () => {
+  if (submissions.length === 0) { alert('暂无提交记录。'); return; }
+  localStorage.setItem('psych_demo_submissions', JSON.stringify(submissions));
+  alert('已保存到本地浏览器的 localStorage（仅当前浏览器）。');
+});
+
+// 也提供重置
+resetBtn.addEventListener('click', () => {
+  if (!confirm('确定要清除所有记录并重置？')) return;
+  submissions = [];
+  reportArea.innerHTML = '<p id="report-welcome">已重置。请选择量表并提交。</p>';
+  radarChart.data.datasets[0].data = [0,0,0];
+  radarChart.update();
+  localStorage.removeItem('psych_demo_submissions');
+});
+
+// 导出 Excel（SheetJS）
+exportBtn.addEventListener('click', () => {
+  if (submissions.length === 0) { alert('暂无提交记录可导出。'); return; }
+  // 构建 workbook：每次提交一行 summary + 单独 sheet 保存详细答案
+  const wb = XLSX.utils.book_new();
+  // summary sheet
+  const summaryRows = submissions.map(s => ({
+    量表: s.scaleName,
+    标识: s.scaleId,
+    时间: s.timestamp,
+    总分: s.score,
+    评估: s.interpretation.level,
+    说明: s.interpretation.text
+  }));
+  const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
+
+  // each scale detailed sheet
+  submissions.forEach(s => {
+    const rows = s.answers.map((a,i) => ({ 题号: i+1, 答案分值: a }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, ws, s.scaleId);
+  });
+
+  XLSX.writeFile(wb, `psych_assessments_${(new Date()).toISOString().slice(0,19).replace(/[:T]/g,'-')}.xlsx`);
+});
+
+// 切换量表时重新渲染题目
+scaleSelect.addEventListener('change', () => {
+  renderQuestions(scaleSelect.value);
+});
+
+// 初始化
+renderQuestions(scaleSelect.value);
+
+// 如果 localStorage 有旧记录，加载提示用户
+(function loadSaved() {
+  const raw = localStorage.getItem('psych_demo_submissions');
+  if (raw) {
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.length>0) {
+        if (confirm('检测到本浏览器已保存的测评记录，是否载入？（载入后将更新雷达图与报告）')) {
+          submissions = arr;
+          // show latest
+          showReport(submissions[submissions.length-1]);
+          updateRadarFromSubmissions();
+        }
+      }
+    } catch (e) { /* ignore */ }
+  }
+})();
+</script>
+</body>
+</html>

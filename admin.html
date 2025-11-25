@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>问卷数据管理后台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background: linear-gradient(180deg, #f0f9ff, #ffffff); }
+        .card { background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .badge { padding: 4px 12px; border-radius: 12px; font-size: 0.875rem; font-weight: 500; }
+        .badge-success { background: #dcfce7; color: #166534; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-danger { background: #fee2e2; color: #991b1b; }
+        .badge-info { background: #dbeafe; color: #1e40af; }
+        table { border-collapse: collapse; width: 100%; }
+        th { background: #f8fafc; font-weight: 600; text-align: left; padding: 12px; border-bottom: 2px solid #e2e8f0; }
+        td { padding: 12px; border-bottom: 1px solid #e2e8f0; }
+        tr:hover { background: #f8fafc; }
+        .btn { padding: 8px 16px; border-radius: 6px; font-size: 0.875rem; cursor: pointer; transition: all 0.2s; }
+        .btn-primary { background: #3b82f6; color: white; }
+        .btn-primary:hover { background: #2563eb; }
+        .btn-danger { background: #ef4444; color: white; }
+        .btn-danger:hover { background: #dc2626; }
+        .btn-secondary { background: #6b7280; color: white; }
+        .btn-secondary:hover { background: #4b5563; }
+        .loading { display: inline-block; width: 20px; height: 20px; border: 3px solid #f3f4f6; border-top-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="p-6">
+    <div class="max-w-7xl mx-auto">
+        <!-- 头部 -->
+        <header class="mb-8">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-3xl font-bold text-gray-800">问卷数据管理后台</h1>
+                    <p class="text-gray-600 mt-1">查看和管理所有问卷提交记录</p>
+                </div>
+                <div class="flex gap-3">
+                    <a href="index.html" class="btn btn-secondary">返回问卷系统</a>
+                    <button onclick="loadData()" class="btn btn-primary">刷新数据</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 统计卡片 -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div class="card p-6">
+                <div class="text-gray-600 text-sm mb-1">总提交数</div>
+                <div class="text-3xl font-bold text-blue-600" id="total-count">-</div>
+            </div>
+            <div class="card p-6">
+                <div class="text-gray-600 text-sm mb-1">CES-D 提交</div>
+                <div class="text-3xl font-bold text-purple-600" id="cesd-count">-</div>
+            </div>
+            <div class="card p-6">
+                <div class="text-gray-600 text-sm mb-1">GAD-7 提交</div>
+                <div class="text-3xl font-bold text-green-600" id="gad7-count">-</div>
+            </div>
+            <div class="card p-6">
+                <div class="text-gray-600 text-sm mb-1">PHQ-9 提交</div>
+                <div class="text-3xl font-bold text-orange-600" id="phq9-count">-</div>
+            </div>
+        </div>
+
+        <!-- 筛选和搜索 -->
+        <div class="card p-6 mb-6">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">量表类型</label>
+                    <select id="filter-scale" onchange="loadData()" class="w-full border border-gray-300 rounded-lg px-3 py-2">
+                        <option value="">全部量表</option>
+                        <option value="CESD">CES-D</option>
+                        <option value="GAD7">GAD-7</option>
+                        <option value="PHQ9">PHQ-9</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">排序方式</label>
+                    <select id="sort-by" onchange="loadData()" class="w-full border border-gray-300 rounded-lg px-3 py-2">
+                        <option value="timestamp">按时间排序</option>
+                        <option value="score">按分数排序</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">排序顺序</label>
+                    <select id="sort-order" onchange="loadData()" class="w-full border border-gray-300 rounded-lg px-3 py-2">
+                        <option value="desc">降序</option>
+                        <option value="asc">升序</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">每页显示</label>
+                    <select id="page-limit" onchange="loadData()" class="w-full border border-gray-300 rounded-lg px-3 py-2">
+                        <option value="10">10 条</option>
+                        <option value="25" selected>25 条</option>
+                        <option value="50">50 条</option>
+                        <option value="100">100 条</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- 数据表格 -->
+        <div class="card p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-semibold text-gray-800">提交记录</h2>
+                <div id="loading-indicator" class="hidden">
+                    <span class="loading"></span>
+                    <span class="ml-2 text-gray-600">加载中...</span>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table id="data-table">
+                    <thead>
+                        <tr>
+                            <th>提交时间</th>
+                            <th>量表</th>
+                            <th>得分</th>
+                            <th>评估结果</th>
+                            <th>用户ID</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body">
+                        <tr>
+                            <td colspan="6" class="text-center text-gray-500 py-8">加载中...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 分页 -->
+            <div class="flex items-center justify-between mt-6">
+                <div class="text-sm text-gray-600" id="pagination-info">
+                    显示 0 条记录
+                </div>
+                <div class="flex gap-2" id="pagination-buttons">
+                    <!-- 分页按钮将动态生成 -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 详情模态框 -->
+    <div id="detail-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="card max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-2xl font-bold text-gray-800">提交详情</h3>
+                <button onclick="closeModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
+            </div>
+            <div id="detail-content">
+                <!-- 详情内容将动态生成 -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:3000/api';
+        let currentPage = 1;
+        let totalPages = 1;
+        let allData = [];
+
+        // 页面加载时获取数据
+        window.addEventListener('DOMContentLoaded', () => {
+            loadData();
+            loadStatistics();
+        });
+
+        // 加载统计数据
+        async function loadStatistics() {
+            try {
+                const response = await fetch(`${API_BASE}/statistics`);
+                const result = await response.json();
+                
+                if (result.success) {
+                    document.getElementById('total-count').textContent = result.data.totalSubmissions || 0;
+                    
+                    const byScale = result.data.byScale || [];
+                    const cesdData = byScale.find(s => s._id === 'CESD');
+                    const gad7Data = byScale.find(s => s._id === 'GAD7');
+                    const phq9Data = byScale.find(s => s._id === 'PHQ9');
+                    
+                    document.getElementById('cesd-count').textContent = cesdData?.count || 0;
+                    document.getElementById('gad7-count').textContent = gad7Data?.count || 0;
+                    document.getElementById('phq9-count').textContent = phq9Data?.count || 0;
+                }
+            } catch (error) {
+                console.error('加载统计数据失败:', error);
+            }
+        }
+
+        // 加载数据
+        async function loadData(page = 1) {
+            const loadingIndicator = document.getElementById('loading-indicator');
+            const tableBody = document.getElementById('table-body');
+            
+            loadingIndicator.classList.remove('hidden');
+            
+            try {
+                const scaleFilter = document.getElementById('filter-scale').value;
+                const sortBy = document.getElementById('sort-by').value;
+                const sortOrder = document.getElementById('sort-order').value;
+                const limit = document.getElementById('page-limit').value;
+                
+                let url = `${API_BASE}/submissions?page=${page}&limit=${limit}&sortBy=${sortBy}&order=${sortOrder}`;
+                if (scaleFilter) url += `&scaleId=${scaleFilter}`;
+                
+                const response = await fetch(url);
+                const result = await response.json();
+                
+                if (result.success) {
+                    allData = result.data;
+                    currentPage = result.pagination.page;
+                    totalPages = result.pagination.pages;
+                    
+                    renderTable(result.data);
+                    renderPagination(result.pagination);
+                    loadStatistics(); // 刷新统计
+                } else {
+                    tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-red-500 py-8">加载失败: ${result.message}</td></tr>`;
+                }
+            } catch (error) {
+                console.error('加载数据失败:', error);
+                tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-red-500 py-8">网络错误，请确保服务器正在运行</td></tr>`;
+            } finally {
+                loadingIndicator.classList.add('hidden');
+            }
+        }
+
+        // 渲染表格
+        function renderTable(data) {
+            const tableBody = document.getElementById('table-body');
+            
+            if (data.length === 0) {
+                tableBody.innerHTML = '<tr><td colspan="6" class="text-center text-gray-500 py-8">暂无数据</td></tr>';
+                return;
+            }
+            
+            tableBody.innerHTML = data.map(item => `
+                <tr>
+                    <td class="text-sm text-gray-600">${formatDate(item.timestamp || item.createdAt)}</td>
+                    <td>
+                        <span class="badge ${getScaleBadgeClass(item.scaleId)}">${item.scaleName}</span>
+                    </td>
+                    <td class="font-semibold text-lg">${item.score}</td>
+                    <td>
+                        <span class="badge ${getLevelBadgeClass(item.interpretation?.level)}">${item.interpretation?.level || '-'}</span>
+                    </td>
+                    <td class="text-sm text-gray-600">${item.userId || 'anonymous'}</td>
+                    <td>
+                        <button onclick="viewDetail('${item._id}')" class="text-blue-600 hover:text-blue-800 mr-3">查看</button>
+                        <button onclick="deleteRecord('${item._id}')" class="text-red-600 hover:text-red-800">删除</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // 渲染分页
+        function renderPagination(pagination) {
+            const info = document.getElementById('pagination-info');
+            const buttons = document.getElementById('pagination-buttons');
+            
+            const start = (pagination.page - 1) * pagination.limit + 1;
+            const end = Math.min(pagination.page * pagination.limit, pagination.total);
+            info.textContent = `显示 ${start}-${end} 条，共 ${pagination.total} 条记录`;
+            
+            let html = '';
+            
+            // 上一页
+            if (pagination.page > 1) {
+                html += `<button onclick="loadData(${pagination.page - 1})" class="btn btn-secondary">上一页</button>`;
+            }
+            
+            // 页码
+            for (let i = 1; i <= pagination.pages; i++) {
+                if (i === 1 || i === pagination.pages || (i >= pagination.page - 2 && i <= pagination.page + 2)) {
+                    const active = i === pagination.page ? 'btn-primary' : 'btn-secondary';
+                    html += `<button onclick="loadData(${i})" class="btn ${active}">${i}</button>`;
+                } else if (i === pagination.page - 3 || i === pagination.page + 3) {
+                    html += `<span class="px-2">...</span>`;
+                }
+            }
+            
+            // 下一页
+            if (pagination.page < pagination.pages) {
+                html += `<button onclick="loadData(${pagination.page + 1})" class="btn btn-secondary">下一页</button>`;
+            }
+            
+            buttons.innerHTML = html;
+        }
+
+        // 查看详情
+        function viewDetail(id) {
+            const item = allData.find(d => d._id === id);
+            if (!item) return;
+            
+            const modal = document.getElementById('detail-modal');
+            const content = document.getElementById('detail-content');
+            
+            content.innerHTML = `
+                <div class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <div class="text-sm text-gray-600">量表类型</div>
+                            <div class="font-semibold">${item.scaleName}</div>
+                        </div>
+                        <div>
+                            <div class="text-sm text-gray-600">提交时间</div>
+                            <div class="font-semibold">${formatDate(item.timestamp || item.createdAt)}</div>
+                        </div>
+                        <div>
+                            <div class="text-sm text-gray-600">总分</div>
+                            <div class="text-2xl font-bold text-blue-600">${item.score}</div>
+                        </div>
+                        <div>
+                            <div class="text-sm text-gray-600">评估等级</div>
+                            <div><span class="badge ${getLevelBadgeClass(item.interpretation?.level)}">${item.interpretation?.level || '-'}</span></div>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <div class="text-sm text-gray-600 mb-2">评估说明</div>
+                        <div class="p-3 bg-gray-50 rounded">${item.interpretation?.text || '-'}</div>
+                    </div>
+                    
+                    <div>
+                        <div class="text-sm text-gray-600 mb-2">答题详情（共 ${item.answers?.length || 0} 题）</div>
+                        <div class="grid grid-cols-5 gap-2">
+                            ${(item.answers || []).map((ans, idx) => `
+                                <div class="p-2 bg-blue-50 rounded text-center">
+                                    <div class="text-xs text-gray-600">第 ${idx + 1} 题</div>
+                                    <div class="font-bold text-blue-600">${ans}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                            <div class="text-gray-600">用户ID</div>
+                            <div>${item.userId || 'anonymous'}</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-600">记录ID</div>
+                            <div class="font-mono text-xs">${item._id}</div>
+                        </div>
+                    </div>
+                    
+                    ${item.metadata ? `
+                        <div class="text-xs text-gray-500 border-t pt-3">
+                            <div>浏览器: ${item.metadata.userAgent || '-'}</div>
+                            <div>IP: ${item.metadata.ipAddress || '-'}</div>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+            
+            modal.classList.remove('hidden');
+        }
+
+        // 关闭模态框
+        function closeModal() {
+            document.getElementById('detail-modal').classList.add('hidden');
+        }
+
+        // 删除记录
+        async function deleteRecord(id) {
+            if (!confirm('确定要删除这条记录吗？此操作不可恢复。')) return;
+            
+            try {
+                const response = await fetch(`${API_BASE}/submissions/${id}`, {
+                    method: 'DELETE'
+                });
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert('删除成功');
+                    loadData(currentPage);
+                } else {
+                    alert('删除失败: ' + result.message);
+                }
+            } catch (error) {
+                console.error('删除失败:', error);
+                alert('删除失败，请检查网络连接');
+            }
+        }
+
+        // 格式化日期
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleString('zh-CN', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        // 获取量表徽章样式
+        function getScaleBadgeClass(scaleId) {
+            const classes = {
+                'CESD': 'badge-info',
+                'GAD7': 'badge-success',
+                'PHQ9': 'badge-warning'
+            };
+            return classes[scaleId] || 'badge-info';
+        }
+
+        // 获取评估等级徽章样式
+        function getLevelBadgeClass(level) {
+            if (!level) return 'badge-info';
+            if (level.includes('重度') || level.includes('严重')) return 'badge-danger';
+            if (level.includes('中度')) return 'badge-warning';
+            if (level.includes('轻度')) return 'badge-warning';
+            return 'badge-success';
+        }
+
+        // 点击模态框外部关闭
+        document.getElementById('detail-modal').addEventListener('click', (e) => {
+            if (e.target.id === 'detail-modal') closeModal();
+        });
+    </script>
+</body>
+</html>
